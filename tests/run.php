@@ -207,5 +207,33 @@ list($status, $stdout, $stderr) = runZlib('$d = new IO_Zlib_Deflate(); echo $d->
 check('Deflate inflate: no warnings', '', $stderr);
 check('Deflate inflate', true, $stdout === $text);
 
+/*
+ * Composer install: IO_Bit from vendor/autoload.php, repo not on include_path
+ */
+$proj = sys_get_temp_dir().'/iozlib_'.getmypid();
+@mkdir($proj.'/vendor', 0777, true);
+$bitdir = dirname(dirname(stream_resolve_include_path('IO/Bit.php')));
+file_put_contents($proj.'/vendor/autoload.php', '<?php
+spl_autoload_register(function ($class) {
+    foreach ('.var_export(array($bitdir, $root), true).' as $dir) {
+        $file = $dir."/".str_replace("_", "/", $class).".php";
+        if (is_readable($file)) { require_once $file; return; }
+    }
+});
+');
+file_put_contents($proj.'/test.zlib', gzcompress($text, 9));
+list($status, $stdout, $stderr) = runPHP(array($root.'/sample/zlibinflate.php', 'test.zlib'), '', '.', $proj);
+check('composer: sample exit status', 0, $status);
+check('composer: sample no warnings', '', $stderr);
+check('composer: sample output', true, $stdout === $text);
+list($status, $stdout, $stderr) = runPHP(array('-r', 'require "vendor/autoload.php"; $z = new IO_Zlib(); echo $z->inflate(file_get_contents("test.zlib"));'), '', '.', $proj);
+check('composer: autoload', true, $stdout === $text);
+list($status, $stdout, $stderr) = runPHP(array('-r', 'require "vendor/autoload.php"; $d = new IO_Zlib_Deflate(); echo $d->inflate(substr(file_get_contents("test.zlib"), 2));'), '', '.', $proj);
+check('composer: autoload IO_Zlib_Deflate', true, $stdout === $text);
+unlink($proj.'/test.zlib');
+unlink($proj.'/vendor/autoload.php');
+rmdir($proj.'/vendor');
+rmdir($proj);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

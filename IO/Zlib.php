@@ -1,7 +1,11 @@
 <?php
 
-require_once('IO/Bit.php');
-require_once('IO/Zlib/Deflate.php');
+if (is_readable('vendor/autoload.php')) {
+    require 'vendor/autoload.php';
+} else {
+    require_once 'IO/Bit.php';
+    require_once 'IO/Zlib/Deflate.php';
+}
 
 define ('MOD_ADLER', 65521);
 

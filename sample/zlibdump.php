@@ -1,6 +1,6 @@
 <?php
 
-require_once('IO/Zlib.php');
+require_once dirname(__FILE__).'/../IO/Zlib.php';
 
 $filename = $argv[1];
 
