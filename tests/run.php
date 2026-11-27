@@ -57,5 +57,12 @@ check('deflate: exit status', 0, $status);
 check('deflate: no warnings', '', $stderr);
 check('deflate: gzuncompress', 'hello', @gzuncompress($stdout));
 
+/*
+ * parse() on PHP 8.2+ without deprecation (adler32 was a dynamic property)
+ */
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); $z->parse($in); printf("%08x", $z->adler32);', gzcompress('hello'));
+check('parse: no warnings', '', $stderr);
+check('parse: adler32', bin2hex(substr(gzcompress('hello'), -4)), $stdout);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

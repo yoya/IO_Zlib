@@ -10,6 +10,7 @@ class IO_Zlib {
     var $flg;
     var $dictid = null;
     var $deflate = null;
+    var $adler32 = null;
     // fixed huffman table (length, distance)
     function parse($zipdata, $offset = 0) {
         $reader = new IO_Bit();
