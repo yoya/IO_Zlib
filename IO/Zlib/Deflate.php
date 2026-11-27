@@ -393,13 +393,16 @@ class IO_Zlib_Deflate {
     function deflate($data) {
         $cursol = 0;
         $deflatedata = '';
-        for ($data_len = strlen($data); $data_len > 0; $data_len -= $len, $cursol += $len) {
+        $data_len = strlen($data);
+        do { // at least one block, even for empty data
             $len = ($data_len < 65535)?$data_len:65535;
             $nlen = ~$len;
             $bfinal = ($len === $data_len)?"\x01":"\x00"; // BTYPE:0
             $deflatedata .= $bfinal.pack('v', $len).pack('v', $nlen);
             $deflatedata .= substr($data, $cursol, $len);
-        }
+            $data_len -= $len;
+            $cursol += $len;
+        } while ($data_len > 0);
         return $deflatedata;
     }
 }

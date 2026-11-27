@@ -96,5 +96,14 @@ foreach (array(65535, 65536) as $len) {
     check("deflate $len: gzuncompress", true, @gzuncompress($stdout) === $input);
 }
 
+/*
+ * deflate() of empty data (no block was written)
+ */
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); echo $z->deflate($in);', '');
+check('deflate empty: gzuncompress', '', @gzuncompress($stdout));
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); echo $z->inflate($z->deflate($in));', '');
+check('deflate empty: inflate no warnings', '', $stderr);
+check('deflate empty: inflate', '', $stdout);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
