@@ -64,5 +64,22 @@ list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); $z->parse($in); p
 check('parse: no warnings', '', $stderr);
 check('parse: adler32', bin2hex(substr(gzcompress('hello'), -4)), $stdout);
 
+/*
+ * inflate() (called an undefined function IO_SWF_Deflate)
+ *   stored (level 0), fixed Huffman (short input) and dynamic Huffman blocks
+ */
+$text = '';
+for ($i = 0 ; $i < 2000 ; $i++) {
+    $text .= "line $i: ".str_repeat(chr(0x41 + ($i * 7) % 26), $i % 13)."\n";
+}
+$inputs = array('empty' => '', 'a' => 'a', 'repeat' => str_repeat('hello ', 50), 'text' => $text);
+foreach ($inputs as $name => $input) {
+    foreach (array(0, 1, 9) as $level) {
+        list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); echo $z->inflate($in);', gzcompress($input, $level));
+        check("inflate $name level $level: no warnings", '', $stderr);
+        check("inflate $name level $level", $input, $stdout);
+    }
+}
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

@@ -68,7 +68,7 @@ class IO_Zlib {
      */
     function inflate($zipdata) {
         $this->parse($zipdata);        
-        return IO_SWF_Deflate($zipdata);
+        return $this->deflate->inflate($zipdata);
     }
 
     /*
