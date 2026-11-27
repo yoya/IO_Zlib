@@ -49,6 +49,37 @@ function runZlib($code, $stdin = '') {
     return runPHP(array('-r', 'require "IO/Zlib.php"; $in = stream_get_contents(STDIN); '.$code), $stdin);
 }
 
+// LSB first bit writer for synthetic deflate data
+class BitWriter {
+    var $bits = array();
+    function bits($value, $width) { // extra bits and header fields: LSB first
+        for ($i = 0 ; $i < $width ; $i++) {
+            $this->bits []= ($value >> $i) & 1;
+        }
+    }
+    function code($code, $width) { // Huffman code: MSB first
+        for ($i = $width - 1 ; $i >= 0 ; $i--) {
+            $this->bits []= ($code >> $i) & 1;
+        }
+    }
+    function data() {
+        $data = '';
+        foreach (array_chunk($this->bits, 8) as $byte) {
+            $value = 0;
+            foreach ($byte as $i => $bit) {
+                $value |= $bit << $i;
+            }
+            $data .= chr($value);
+        }
+        return $data;
+    }
+}
+
+// zlib header + deflate data + ADLER32 of the expected output
+function zlibWrap($deflatedata, $output) {
+    return "\x78\x01".$deflatedata.pack('N', hexdec(hash('adler32', $output)));
+}
+
 /*
  * deflate() works on PHP 8 (IO_Zlib_Deflate::deflate() was called statically)
  */
@@ -120,6 +151,37 @@ check('parse trailing data: adler32', bin2hex(substr($z, -4)), $stdout);
  */
 list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); try { $z->parse($in); echo "parsed"; } catch (Exception $e) { echo "Exception: ".$e->getMessage(); }', "\x7F\x01".substr(gzcompress('a', 0), 2));
 check('unknown CM', 'Exception: unknown compression method=15', $stdout);
+
+/*
+ * code length 16 after 17/18 repeats 0 (the length before 17/18 was repeated)
+ *   dynamic Huffman block: literal 0 and End of Block have length 1,
+ *   lengths of symbols 1-14 are sent as "18 (11 zeros), 16 (repeat 3)".
+ */
+$w = new BitWriter();
+$w->bits(1, 1); // BFINAL
+$w->bits(2, 2); // BTYPE: dynamic Huffman
+$w->bits(0, 5); // HLIT: 257
+$w->bits(0, 5); // HDIST: 1
+$w->bits(14, 4); // HCLEN: 18
+// code length code lengths in the order 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1
+foreach (array(2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2) as $len) {
+    $w->bits($len, 3);
+}
+// codes: 18 => 0, 1 => 10, 16 => 11
+$w->code(2, 2);                    // literal 0: length 1
+$w->code(0, 1); $w->bits(0, 7);    // 18: 11 zeros (1-11)
+$w->code(3, 2); $w->bits(0, 2);    // 16: repeat 3 times (12-14)
+$w->code(0, 1); $w->bits(127, 7);  // 18: 138 zeros (15-152)
+$w->code(0, 1); $w->bits(92, 7);   // 18: 103 zeros (153-255)
+$w->code(2, 2);                    // 256: length 1
+$w->code(2, 2);                    // distance 0: length 1
+// data: literal 0 => 0, End of Block => 1
+$w->code(0, 1); $w->code(0, 1); $w->code(0, 1); $w->code(1, 1);
+$deflatedata = $w->data();
+check('code length 16 after 18: gzinflate', "\0\0\0", gzinflate($deflatedata));
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); try { echo $z->inflate($in); } catch (Exception $e) { echo "Exception: ".$e->getMessage(); }', zlibWrap($deflatedata, "\0\0\0"));
+check('code length 16 after 18: no warnings', '', $stderr);
+check('code length 16 after 18: inflate', "\0\0\0", $stdout);
 
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

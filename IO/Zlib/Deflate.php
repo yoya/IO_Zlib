@@ -210,6 +210,7 @@ class IO_Zlib_Deflate {
                         for ($j = 0 ; $j < $length; $j++) {
                             $lit_and_dist_len_list [] = 0;
                         }
+                        $literal = 0; // 16 repeats the previous length
                         $i += $length - 1;
                         break;
                     case 18:
@@ -217,6 +218,7 @@ class IO_Zlib_Deflate {
                         for ($j = 0 ; $j < $length; $j++) {
                             $lit_and_dist_len_list [] = 0;
                         }
+                        $literal = 0; // 16 repeats the previous length
                         $i += $length - 1;
                         break;
                     }
