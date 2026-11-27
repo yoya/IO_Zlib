@@ -20,6 +20,13 @@ class IO_Zlib_HuffmanReader_Custom {
             throw new Exception("huffman_table_from_hclen(hclen_list=$hclen_list)");
         }
         $hclen_list_len = count($hclen_list);
+        if (count(array_diff($hclen_list, array(0))) === 0) {
+            // no code (ex. no distance code when the data is all literals)
+            $this->_huffman_table_rev = array();
+            $this->_hclen_min = 0;
+            $this->_hclen_max = 0;
+            return ;
+        }
         $hclen_min = min(array_diff($hclen_list, array(0)));
         $hclen_max = max($hclen_list);
         if ($hclen_min > $hclen_max) {
@@ -46,6 +53,9 @@ class IO_Zlib_HuffmanReader_Custom {
      * 逆引きテーブルを参照して符号に対応する元データ(literal/length)を返す
      */
     function getValue(&$reader) {
+        if (count($this->_huffman_table_rev) === 0) {
+            throw new Exception("Illegal Huffman Code");
+        }
         $hcode = 0;
         for ($i = 0 ; $i < $this->_hclen_min ; $i++) {
             $hcode = ($hcode << 1) | $reader->getUIBitLSB();

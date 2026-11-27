@@ -267,5 +267,29 @@ check('zlibdump stdin: exit status', 0, $status);
 check('zlibdump stdin: output', 1, preg_match('/^\[000000\] LEN:5 NLEN:65530 Data:hello$/m', $stdout));
 unlink($tmpfile);
 
+/*
+ * dynamic Huffman block without distance codes (ValueError from min())
+ *   literal 'A' and End of Block have length 1, the one distance length is 0
+ */
+$w = new BitWriter();
+$w->bits(1, 1); $w->bits(2, 2); // BFINAL, BTYPE: dynamic Huffman
+$w->bits(0, 5); $w->bits(0, 5); $w->bits(14, 4); // HLIT: 257, HDIST: 1, HCLEN: 18
+foreach (array(0, 0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2) as $len) {
+    $w->bits($len, 3);
+}
+// codes: 18 => 0, 0 => 10, 1 => 11
+$w->code(0, 1); $w->bits(65 - 11, 7);  // 18: 65 zeros (0-64)
+$w->code(3, 2);                        // 'A': length 1
+$w->code(0, 1); $w->bits(138 - 11, 7); // 18: 138 zeros (66-203)
+$w->code(0, 1); $w->bits(52 - 11, 7);  // 18: 52 zeros (204-255)
+$w->code(3, 2);                        // 256: length 1
+$w->code(2, 2);                        // distance 0: length 0
+$w->code(0, 1); $w->code(0, 1); $w->code(1, 1); // 'A', 'A', End of Block
+$deflatedata = $w->data();
+check('no distance code: gzinflate', 'AA', gzinflate($deflatedata));
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); try { echo $z->inflate($in); } catch (Exception $e) { echo "Exception: ".$e->getMessage(); }', zlibWrap($deflatedata, 'AA'));
+check('no distance code: no warnings', '', $stderr);
+check('no distance code: inflate', 'AA', $stdout);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
