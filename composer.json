@@ -1,0 +1,21 @@
+{
+    "name": "yoya/io_zlib",
+    "type": "library",
+    "description": "zlib (deflate) parser and decoder library",
+    "keywords": ["zlib", "deflate", "inflate", "huffman", "compression"],
+    "homepage": "https://github.com/yoya/IO_Zlib",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "yoya",
+            "email": "yoya@awm.jp"
+        }
+    ],
+    "require": {
+        "php": ">=5.6",
+        "yoya/io_bit": "^4.0"
+    },
+    "autoload": {
+        "psr-0": { "IO_Zlib": "." }
+    }
+}
