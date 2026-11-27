@@ -18,8 +18,6 @@ MIT License
 % composer require yoya/io_zlib
 ```
 
-(It is not registered on Packagist yet. Until then, add the directories of IO_Bit and IO_Zlib to include_path.)
-
 Run the samples at the top of the project where you installed it with Composer (IO_Bit is loaded from `vendor/autoload.php` in the current directory).
 
 # Usage

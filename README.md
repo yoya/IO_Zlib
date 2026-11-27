@@ -18,8 +18,6 @@ MIT License
 % composer require yoya/io_zlib
 ```
 
-(Packagist にはまだ登録していません。登録までは、IO_Bit と IO_Zlib を置いたディレクトリを include_path に含めて使って下さい。)
-
 サンプルは、Composer で入れたプロジェクトのトップで動かして下さい (IO_Bit をカレントディレクトリの `vendor/autoload.php` から読みます)。
 
 # Usage
