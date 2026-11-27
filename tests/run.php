@@ -291,5 +291,39 @@ list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); try { echo $z->in
 check('no distance code: no warnings', '', $stderr);
 check('no distance code: inflate', 'AA', $stdout);
 
+/*
+ * invalid length/distance codes throw an exception (were undefined array key warnings)
+ */
+$w = new BitWriter();
+$w->bits(1, 1); $w->bits(1, 2); // fixed Huffman, final
+$w->code(0x30 + 0x41, 8);       // 'A'
+$w->code(0xC0 + 286 - 280, 8);  // length 286 (invalid)
+$w->code(0, 5); $w->code(0, 7); // distance 0, End of Block
+$deflatedata = $w->data();
+check('length 286: gzinflate', false, @gzinflate($deflatedata));
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); try { echo $z->inflate($in); } catch (Exception $e) { echo "Exception: ".$e->getMessage(); }', zlibWrap($deflatedata, 'A'));
+check('length 286: no warnings', '', $stderr);
+check('length 286: exception', 'Exception: length_value=286', $stdout);
+// dynamic Huffman: 256, 257 and distances 30, 31 have length 1
+$w = new BitWriter();
+$w->bits(1, 1); $w->bits(2, 2); // BFINAL, BTYPE: dynamic Huffman
+$w->bits(1, 5); $w->bits(31, 5); $w->bits(14, 4); // HLIT: 258, HDIST: 32, HCLEN: 18
+foreach (array(0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1) as $len) {
+    $w->bits($len, 3);
+}
+// codes: 1 => 0, 18 => 1
+$w->code(1, 1); $w->bits(138 - 11, 7); // 18: 138 zeros (0-137)
+$w->code(1, 1); $w->bits(118 - 11, 7); // 18: 118 zeros (138-255)
+$w->code(0, 1); $w->code(0, 1);        // 256, 257: length 1
+$w->code(1, 1); $w->bits(30 - 11, 7);  // 18: 30 zeros (distance 0-29)
+$w->code(0, 1); $w->code(0, 1);        // distance 30, 31: length 1
+$w->code(1, 1); $w->code(0, 1);        // length 257, distance 30 (invalid)
+$w->bits(0, 16);
+$deflatedata = $w->data();
+check('distance 30: gzinflate', false, @gzinflate($deflatedata));
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); try { echo $z->inflate($in); } catch (Exception $e) { echo "Exception: ".$e->getMessage(); }', zlibWrap($deflatedata, ''));
+check('distance 30: no warnings', '', $stderr);
+check('distance 30: exception', 'Exception: distance_value=30', $stdout);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

@@ -137,6 +137,9 @@ class IO_Zlib_Deflate {
                                         '_bit_offset' => $start_bit,
                                         '_bit_length' => $bit_length);
                     } else if ($lit_or_len > 256) {
+                        if ($lit_or_len >= 286) {
+                            throw new Exception("length_value=$lit_or_len");
+                        }
                         $lzss_length = self::$lzss_length_table[$lit_or_len - 257];
                         if ((264 < $lit_or_len) && ($lit_or_len < 285)) {
                             $lzss_length_extend_bits = floor(($lit_or_len - 261) / 4);
@@ -265,6 +268,9 @@ class IO_Zlib_Deflate {
                                         '_bit_offset' => $start_bit,
                                         '_bit_length' => $bit_length);
                     } else if ($lit_or_len > 256) { // length
+                        if ($lit_or_len >= 286) {
+                            throw new Exception("length_value=$lit_or_len");
+                        }
                         $lzss_length = self::$lzss_length_table[$lit_or_len - 257];                        
                         if ((264 < $lit_or_len) && ($lit_or_len < 285)) {
                             $lzss_length_extend_bits = floor(($lit_or_len - 261) / 4);
@@ -273,6 +279,9 @@ class IO_Zlib_Deflate {
                             $lzss_length_extend = 0;
                         }
                         $lzss_distance_value = $huffman_reader_custom_dist->getValue($reader);
+                        if ($lzss_distance_value >= 30) {
+                            throw new Exception("distance_value=$lzss_distance_value");
+                        }
                         $lzss_distance = self::$lzss_distance_table[$lzss_distance_value];
                         if ($lzss_distance_value < 4) {
                             $lzss_distance_extend = 0;
