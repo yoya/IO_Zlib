@@ -396,7 +396,8 @@ class IO_Zlib_Deflate {
         for ($data_len = strlen($data); $data_len > 0; $data_len -= $len, $cursol += $len) {
             $len = ($data_len < 65535)?$data_len:65535;
             $nlen = ~$len;
-            $deflatedata .= "\x01".pack('v', $len).pack('v', $nlen);
+            $bfinal = ($len === $data_len)?"\x01":"\x00"; // BTYPE:0
+            $deflatedata .= $bfinal.pack('v', $len).pack('v', $nlen);
             $deflatedata .= substr($data, $cursol, $len);
         }
         return $deflatedata;

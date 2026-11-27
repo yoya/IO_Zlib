@@ -81,5 +81,20 @@ foreach ($inputs as $name => $input) {
     }
 }
 
+/*
+ * deflate() of more than 65535 bytes (BFINAL was set on every stored block)
+ */
+$big = str_repeat($text, 3); // 3 blocks
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); echo $z->deflate($in);', $big);
+check('deflate big: no warnings', '', $stderr);
+check('deflate big: gzuncompress', true, @gzuncompress($stdout) === $big);
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); echo $z->inflate($z->deflate($in));', $big);
+check('deflate big: inflate', true, $stdout === $big);
+foreach (array(65535, 65536) as $len) {
+    $input = str_repeat('x', $len);
+    list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); echo $z->deflate($in);', $input);
+    check("deflate $len: gzuncompress", true, @gzuncompress($stdout) === $input);
+}
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
