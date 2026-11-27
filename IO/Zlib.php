@@ -76,7 +76,8 @@ class IO_Zlib {
      */
     function deflate($data) {
         $zlibheader = "\x78\x01";
-        $deflatedata = IO_Zlib_Deflate::deflate($data);
+        $deflate = new IO_Zlib_Deflate();
+        $deflatedata = $deflate->deflate($data);
         return $zlibheader.$deflatedata.pack('N', self::adler32($data));
     }
     function adler32($data) {
