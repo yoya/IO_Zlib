@@ -353,7 +353,7 @@ class IO_Zlib_Deflate {
      */
     function inflate($zipdata) {
         if (is_null($this->compressed_data)) {
-            $this->parse($zipdata);
+            $this->parse($zipdata, 0);
         }
         $data = '';
         foreach ($this->compressed_data as $block) {

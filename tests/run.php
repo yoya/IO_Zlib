@@ -200,5 +200,12 @@ check('dump fixed blocks: gzinflate', 'AB', gzinflate($deflatedata));
 list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); $z->parse($in); $z->dump();', zlibWrap($deflatedata, 'AB'));
 check('dump fixed blocks: second block offset', 1, preg_match('/^\[000001\] 42\(B\)/m', $stdout));
 
+/*
+ * IO_Zlib_Deflate::inflate() of raw deflate data without parse() (parse() got too few arguments)
+ */
+list($status, $stdout, $stderr) = runZlib('$d = new IO_Zlib_Deflate(); echo $d->inflate($in);', gzdeflate($text, 9));
+check('Deflate inflate: no warnings', '', $stderr);
+check('Deflate inflate', true, $stdout === $text);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
