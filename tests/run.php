@@ -235,5 +235,37 @@ unlink($proj.'/vendor/autoload.php');
 rmdir($proj.'/vendor');
 rmdir($proj);
 
+/*
+ * samples: usage, parse errors and normal use
+ */
+foreach (array('zlibdump', 'zlibinflate', 'zlibdeflate') as $sample) {
+    list($status, $stdout, $stderr) = runPHP(array("sample/$sample.php"), '');
+    check("$sample no argument: exit status", 1, $status);
+    check("$sample no argument: usage", 0, strpos($stderr, "Usage: php $sample.php <"));
+    list($status, $stdout, $stderr) = runPHP(array("sample/$sample.php", $root.'/no/such/file'), '');
+    check("$sample no file: exit status", 1, $status);
+    check("$sample no file: usage", 0, strpos($stderr, "Usage: php $sample.php <"));
+}
+$tmpfile = tempnam(sys_get_temp_dir(), 'iozlib');
+file_put_contents($tmpfile, "\x7F\x01".substr(gzcompress('a', 0), 2));
+foreach (array('zlibdump', 'zlibinflate') as $sample) {
+    list($status, $stdout, $stderr) = runPHP(array("sample/$sample.php", $tmpfile), '');
+    check("$sample unknown CM: exit status", 1, $status);
+    check("$sample unknown CM: message", "unknown compression method=15\n", $stderr);
+}
+list($status, $stdout, $stderr) = runPHP(array('sample/zlibdump.php', '-'), "\x78\x01\x00");
+check('zlibdump truncated: exit status', 1, $status);
+check('zlibdump truncated: message', 0, strpos($stderr, 'getUI16LE: '));
+file_put_contents($tmpfile, 'hello');
+list($status, $stdout, $stderr) = runPHP(array('sample/zlibdeflate.php', $tmpfile), '');
+check('zlibdeflate: output', 'hello', @gzuncompress($stdout));
+file_put_contents($tmpfile, $stdout);
+list($status, $stdout, $stderr) = runPHP(array('sample/zlibinflate.php', $tmpfile), '');
+check('zlibinflate: output', 'hello', $stdout);
+list($status, $stdout, $stderr) = runPHP(array('sample/zlibdump.php', '-'), gzcompress('hello', 0));
+check('zlibdump stdin: exit status', 0, $status);
+check('zlibdump stdin: output', 1, preg_match('/^\[000000\] LEN:5 NLEN:65530 Data:hello$/m', $stdout));
+unlink($tmpfile);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
