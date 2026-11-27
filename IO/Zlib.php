@@ -22,7 +22,7 @@ class IO_Zlib {
         $this->cmf = $reader->getUI8();
         $cm = $this->cmf & 0x0f;
         if ($cm != 8) { // CM
-            new Exception("unknown compression method=$cm");
+            throw new Exception("unknown compression method=$cm");
         }
         $this->flg = $reader->getUI8();
         if ($this->flg & 0x20) {

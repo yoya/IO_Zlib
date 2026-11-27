@@ -115,5 +115,11 @@ check('parse offset: adler32', bin2hex(substr($z, -4)), $stdout);
 list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); $z->parse($in); printf("%08x", $z->adler32);', $z."trailing");
 check('parse trailing data: adler32', bin2hex(substr($z, -4)), $stdout);
 
+/*
+ * unknown compression method (the exception was created but not thrown)
+ */
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); try { $z->parse($in); echo "parsed"; } catch (Exception $e) { echo "Exception: ".$e->getMessage(); }', "\x7F\x01".substr(gzcompress('a', 0), 2));
+check('unknown CM', 'Exception: unknown compression method=15', $stdout);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
