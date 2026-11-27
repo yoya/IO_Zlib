@@ -305,10 +305,10 @@ class IO_Zlib_Deflate {
         /*
          *  compression data block
          */
+        $orig_offset = 0;
         foreach ($this->compressed_data as $block) {
             $btype = $block['BTYPE'];
             echo "(BFINAL)={$block['(BFINAL)']} BTYPE:$btype\n";
-	    $orig_offset = 0;
             switch ($btype)  {
             case 0: // uncomress
                 printf("[%06x] LEN:%d NLEN:%d Data:%s\n",

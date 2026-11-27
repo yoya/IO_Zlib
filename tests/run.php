@@ -183,5 +183,22 @@ list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); try { echo $z->in
 check('code length 16 after 18: no warnings', '', $stderr);
 check('code length 16 after 18: inflate', "\0\0\0", $stdout);
 
+/*
+ * dump() offset in the original data continues over blocks (was reset per block)
+ */
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); $z->parse($in); $z->dump();', gzcompress(str_repeat('x', 70000), 0));
+check('dump: no warnings', '', $stderr);
+check('dump: first block offset', 1, preg_match('/^\[000000\] LEN:65535 /m', $stdout));
+check('dump: second block offset', 1, preg_match('/^\[00ffff\] LEN:4465 /m', $stdout));
+$w = new BitWriter();
+$w->bits(0, 1); $w->bits(1, 2); // fixed Huffman, not final
+$w->code(0x30 + 0x41, 8); $w->code(0, 7); // 'A', End of Block
+$w->bits(1, 1); $w->bits(1, 2); // fixed Huffman, final
+$w->code(0x30 + 0x42, 8); $w->code(0, 7); // 'B', End of Block
+$deflatedata = $w->data();
+check('dump fixed blocks: gzinflate', 'AB', gzinflate($deflatedata));
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); $z->parse($in); $z->dump();', zlibWrap($deflatedata, 'AB'));
+check('dump fixed blocks: second block offset', 1, preg_match('/^\[000001\] 42\(B\)/m', $stdout));
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
