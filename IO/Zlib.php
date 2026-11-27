@@ -35,7 +35,7 @@ class IO_Zlib {
         list($deflate_offset, $dummy) = $reader->getOffset();
         $deflate_length = $deflate->parse($zipdata, $deflate_offset);
         $this->deflate = $deflate;
-        $reader->setOffset($offset + $deflate_offset + $deflate_length, 0);
+        $reader->setOffset($deflate_offset + $deflate_length, 0);
         if ($reader->hasNextData(4)) { // XXX
             $this->adler32 = $reader->getUI32BE();
         } else {

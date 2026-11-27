@@ -105,5 +105,15 @@ list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); echo $z->inflate(
 check('deflate empty: inflate no warnings', '', $stderr);
 check('deflate empty: inflate', '', $stdout);
 
+/*
+ * parse() with an offset (the offset was added twice when reading ADLER32)
+ */
+$z = gzcompress($text, 9);
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); $z->parse($in, 3); printf("%08x", $z->adler32);', "abc".$z."trailing");
+check('parse offset: no warnings', '', $stderr);
+check('parse offset: adler32', bin2hex(substr($z, -4)), $stdout);
+list($status, $stdout, $stderr) = runZlib('$z = new IO_Zlib(); $z->parse($in); printf("%08x", $z->adler32);', $z."trailing");
+check('parse trailing data: adler32', bin2hex(substr($z, -4)), $stdout);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
