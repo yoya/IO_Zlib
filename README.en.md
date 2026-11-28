@@ -34,9 +34,8 @@ CMF:78(CINFO=7 CM=8) FLG:0x9C(FLEVEL=2 FDICT=0 FCHECK=28)
 [000007] 68(h) (offset:0x09.03 bitlen:8)
 [000008] Length:11 LengthExtend:0 Distance:7 DistanceExtend:0 (offset:0x0a.03 bitlen:14)
 [000013] 21(!) (offset:0x0c.01 bitlen:8)
-(omit)
-(Terminate) (offset:0x0e.01 bitlen:7)
-ADLER32:1377699584
+(Terminate) (offset:0x0d.01 bitlen:7)
+ADLER32:1260259062
 ```
 
 `[ ]` is the position in the original data (hex). `offset` is the byte and bit position of the code in the zlib data.
