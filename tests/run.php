@@ -640,5 +640,114 @@ list($status, $stdout, $stderr) = runPHP(array('sample/zlibdump.php', '-h'), '')
 check('zlibdump -h without file: exit status', 1, $status);
 check('zlibdump -h without file: usage', 0, strpos($stderr, 'Usage: php zlibdump.php <'));
 
+/*
+ * build: re-encode the parsed structure bit for bit
+ */
+$valid = array_merge(array_keys($expect), array('far_distance.zlib'));
+foreach ($valid as $file) {
+    check("build $file: round trip", data($file), parsed($file)->build());
+}
+$d = new IO_Zlib_Deflate();
+$d->parse(data('fixed.deflate'), 0);
+check('Deflate build fixed.deflate: round trip', data('fixed.deflate'), $d->build());
+$d = new IO_Zlib_Deflate();
+$d->parse(data('multi.zlib'), 2);
+check('Deflate build multi.zlib at offset 2', substr(data('multi.zlib'), 2, -4), $d->build());
+// gzcompress / gzdeflate output: stored (several blocks), fixed and dynamic (several blocks)
+mt_srand(1);
+$words = array('zlib', 'deflate', 'huffman', 'the', 'a', 'of', 'bit', 'byte', 'block', 'code');
+$text = '';
+for ($i = 0 ; $i < 40000 ; $i++) {
+    $text .= $words[mt_rand(0, 9)].(mt_rand(0, 9) ? ' ' : chr(mt_rand(0, 255)));
+}
+$btypes = array();
+foreach (array(0, 1, 6, 9) as $level) {
+    foreach (array('text' => $text, 'short' => 'hello, hello, hello!') as $name => $src) {
+        $in = gzcompress($src, $level);
+        $z = new IO_Zlib();
+        $z->parse($in);
+        check("build gzcompress($name, $level): round trip", true, $z->build() === $in);
+        foreach ($z->deflate->compressed_data as $b) {
+            $btypes[$b['BTYPE']] = isset($btypes[$b['BTYPE']]) ? $btypes[$b['BTYPE']] + 1 : 1;
+        }
+        $in = gzdeflate($src, $level);
+        $d = new IO_Zlib_Deflate();
+        $d->parse($in, 0);
+        check("build gzdeflate($name, $level): round trip", true, $d->build() === $in);
+    }
+}
+ksort($btypes);
+check('build gzcompress: block types covered', array(0, 1, 2), array_keys($btypes));
+check('build gzcompress: several stored and dynamic blocks', true, ($btypes[0] >= 4) && ($btypes[2] >= 2));
+// sync flush: empty stored blocks after Huffman blocks (padding bits mid-stream)
+if (function_exists('deflate_init')) { // PHP >= 7.0
+    $ctx = deflate_init(ZLIB_ENCODING_DEFLATE, array('level' => 6));
+    $in = deflate_add($ctx, 'abc', ZLIB_SYNC_FLUSH).deflate_add($ctx, 'defdefdef', ZLIB_FULL_FLUSH).deflate_add($ctx, 'x', ZLIB_FINISH);
+    $z = new IO_Zlib();
+    $z->parse($in);
+    check('build sync flush: blocks', array(1, 0, 1, 0, 1), array_map(function($x) { return $x['BTYPE']; }, $z->deflate->compressed_data));
+    check('build sync flush: round trip', true, $z->build() === $in);
+}
+// padding bits are kept as parsed, even when not zero
+$in = data('fixed.zlib');
+$in[15] = "\xfc"; // padding after the last block: 111111
+check('build fixed.zlib with padding bits: gzuncompress', $hello, gzuncompress($in));
+$z = new IO_Zlib();
+$z->parse($in);
+check('build fixed.zlib with padding bits: round trip', $in, $z->build());
+$in = data('stored.zlib');
+$in[2] = "\xf9"; // BFINAL:1 BTYPE:0 padding:11111
+check('build stored.zlib with padding bits: gzuncompress', 'hello', gzuncompress($in));
+$z = new IO_Zlib();
+$z->parse($in);
+check('build stored.zlib with padding bits: round trip', $in, $z->build());
+// bytes after ADLER32, or 1-3 bytes without ADLER32, are not parsed and not built
+$z = new IO_Zlib();
+$z->parse(data('stored.zlib')."\x00");
+check('build: bytes after ADLER32 dropped', data('stored.zlib'), $z->build());
+$z = new IO_Zlib();
+$z->parse(data('no_adler.zlib')."\x01\x02");
+check('build: bytes without ADLER32 dropped', data('no_adler.zlib'), $z->build());
+// edit then build: LEN/NLEN follow the Data, ADLER32 stays as set
+$z = parsed('multi.zlib');
+$z->deflate->compressed_data[0]['Data'] = 'ABCDE';
+$z->deflate->compressed_data[1]['Data'][0]['Value'] = ord('D');
+$out = $z->build();
+check('edit multi: LEN/NLEN recomputed', "\x00\x05\x00\xfa\xffABCDE", substr($out, 2, 10));
+check('edit multi: dynamic block and ADLER32 unchanged', substr(data('multi.zlib'), 12), substr($out, 15));
+check('edit multi: gzinflate', 'ABCDEDabbbb', gzinflate(substr($out, 2, -4)));
+$z->adler32 = $z->adler32('ABCDEDabbbb');
+check('edit multi: gzuncompress after setting adler32', 'ABCDEDabbbb', gzuncompress($z->build()));
+$z = parsed('stored3.zlib');
+$z->deflate->compressed_data[1]['Data'] = 'xyz';
+$z->adler32 = $z->adler32('abcxyzde');
+check('edit stored3: empty block filled', 'abcxyzde', gzuncompress($z->build()));
+// what the parsed tables cannot encode
+function buildError($z) {
+    try {
+        $z->build();
+        return 'no exception';
+    } catch (Exception $e) {
+        return $e->getMessage();
+    }
+}
+$z = parsed('dynamic.zlib');
+$z->deflate->compressed_data[0]['Data'][0]['Value'] = ord('z');
+check('build: literal without a code', 'build: no Huffman code for literal(122)', buildError($z));
+$z = parsed('fixed.zlib');
+$z->deflate->compressed_data[0]['Data'][7]['LengthExtend'] = 2;
+check('build: LengthExtend out of range', 'build: LengthExtend(2) out of range for Length(11)', buildError($z));
+$z = parsed('fixed.zlib');
+$z->deflate->compressed_data[0]['Data'][7]['Distance'] = 6;
+check('build: Distance not a code base', 'build: Distance(6) is not a distance code base', buildError($z));
+$z = parsed('fixed.zlib');
+array_pop($z->deflate->compressed_data[0]['Data']);
+check('build: no end of block', 'build: no end of block code', buildError($z));
+$z = parsed('stored.zlib');
+$z->deflate->compressed_data[0]['Data'] = str_repeat('a', 65536);
+check('build: stored block too long', 'build: stored block Data length(65536) > 65535', buildError($z));
+$z = new IO_Zlib();
+check('build: not parsed', 'build: not parsed', buildError($z));
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);

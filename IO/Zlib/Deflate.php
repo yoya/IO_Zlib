@@ -73,9 +73,13 @@ class IO_Zlib_HuffmanReader_Custom {
 
 class IO_Zlib_Deflate {
     var $compressed_data = null;
-    // kept by parse() for dump -h, indexed like compressed_data: the block's bit range
+    // kept by parse() for dump -h and build(), indexed like compressed_data:
+    // the block's bit range, padding bits of stored blocks, and the code
+    // length code lengths and run-length coded code lengths of dynamic blocks
     var $_blocks = null;
     var $_deflatedata = null;
+    var $_final_padding = 0;      // bits after the last block (value)
+    var $_final_padding_bits = 0; // (count)
     // fixed huffman table (length, distance)
     static $lzss_length_table = array(
         3, 4, 5, 6, 7, 8, 9, 10, 11, 13,
@@ -108,6 +112,10 @@ class IO_Zlib_Deflate {
             $block['BTYPE'] = $btype;
             switch ($btype) {
             case 0: // no compression data
+                list ($dummy, $bit_offset) = $reader->getOffset();
+                $padding_bits = ($bit_offset > 0) ? (8 - $bit_offset) : 0;
+                $block_info['_padding'] = $reader->getUIBitsLSB($padding_bits);
+                $block_info['_padding_bits'] = $padding_bits;
                 $len = $reader->getUI16LE();
                 $block['LEN'] = $len;
                 $block['NLEN'] = $reader->getUI16LE(); // 1's complement of LEN
@@ -202,9 +210,11 @@ class IO_Zlib_Deflate {
                                      0,  8, 7,  9, 6, 10, 5, 11,
                                      4, 12, 3, 13, 2, 14, 1, 15);
                 $hclen_list = array_fill(0, 19, 0);
+                $block_info['_hclen_list'] = array();
                 for ($i = 0 ; $i < $hclen ; $i++) {
                     $len = $reader->getUIBitsLSB(3);
                     $hclen_list[$hclen_order[$i]] = $len;
+                    $block_info['_hclen_list'][] = $len; // in the read order
                 }
 //                $block['HCLEN_LIST'] = $hclen_list;
                 // ハフマン符号長からハフマン符号テーブルを生成する。(phase1)
@@ -215,22 +225,26 @@ class IO_Zlib_Deflate {
                  */
                 $lit_and_dist_len_list = array();
                 $lit_and_dist_count = $hlit + $hdist;
+                $block_info['_code_lengths'] = array(); // (symbol, extra bits value)
                 for ($i = 0 ; $i < $lit_and_dist_count ; $i++) {
                     $lit_or_len = $huffman_reader_custom19->getValue($reader);
+                    $extra = 0;
                     switch ($lit_or_len) {
                     default: // 1-15
                         $literal = $lit_or_len;
                         $lit_and_dist_len_list [] = $literal;
                         break;
                     case 16:
-                        $length = $reader->getUIBitsLSB(2) + 3;
+                        $extra = $reader->getUIBitsLSB(2);
+                        $length = $extra + 3;
                         for ($j = 0 ; $j < $length; $j++) {
                             $lit_and_dist_len_list [] = $literal;
                         }
                         $i += $length - 1;
                         break;
                     case 17:
-                        $length = $reader->getUIBitsLSB(3) + 3;
+                        $extra = $reader->getUIBitsLSB(3);
+                        $length = $extra + 3;
                         for ($j = 0 ; $j < $length; $j++) {
                             $lit_and_dist_len_list [] = 0;
                         }
@@ -238,7 +252,8 @@ class IO_Zlib_Deflate {
                         $i += $length - 1;
                         break;
                     case 18:
-                        $length = $reader->getUIBitsLSB(7) + 11;
+                        $extra = $reader->getUIBitsLSB(7);
+                        $length = $extra + 11;
                         for ($j = 0 ; $j < $length; $j++) {
                             $lit_and_dist_len_list [] = 0;
                         }
@@ -246,6 +261,7 @@ class IO_Zlib_Deflate {
                         $i += $length - 1;
                         break;
                     }
+                    $block_info['_code_lengths'][] = array($lit_or_len, $extra);
                 }
                 unset($literal); // 後のブロックで誤って使われないように
                 
@@ -331,6 +347,9 @@ class IO_Zlib_Deflate {
                 break;
             }
         }
+        list ($dummy, $bit_offset) = $reader->getOffset();
+        $this->_final_padding_bits = ($bit_offset > 0) ? (8 - $bit_offset) : 0;
+        $this->_final_padding = $reader->getUIBitsLSB($this->_final_padding_bits);
         $reader->byteAlign(); // XXX
         list ($last_offset, $dummy) = $reader->getOffset();
         return $last_offset - $offset; // deflate length
@@ -391,6 +410,195 @@ class IO_Zlib_Deflate {
                 $bitio->hexdump($info['_byte_offset'], (int) ceil($end_bit / 8) - $info['_byte_offset']);
             }
         }
+    }
+
+    /*
+     * build method: re-encode the parsed blocks bit for bit.
+     * The codes in compressed_data are written back with the parsed Huffman
+     * tables (fixed, or rebuilt from the parsed code lengths); the data is
+     * not compressed again. LEN/NLEN of stored blocks follow the Data.
+     */
+    function build($opts = array()) {
+        if (is_null($this->compressed_data)) {
+            throw new Exception("build: not parsed");
+        }
+        $writer = new IO_Bit();
+        foreach ($this->compressed_data as $block_idx => $block) {
+            $info = isset($this->_blocks[$block_idx]) ? $this->_blocks[$block_idx] : array();
+            $btype = $block['BTYPE'];
+            $writer->putUIBitLSB($block['(BFINAL)']);
+            $writer->putUIBitsLSB($btype, 2);
+            switch ($btype) {
+            case 0: // no compression data
+                list ($dummy, $bit_offset) = $writer->getOffset();
+                $padding_bits = ($bit_offset > 0) ? (8 - $bit_offset) : 0;
+                if (isset($info['_padding_bits']) && ($info['_padding_bits'] === $padding_bits)) {
+                    $writer->putUIBitsLSB($info['_padding'], $padding_bits);
+                } else {
+                    $writer->putUIBitsLSB(0, $padding_bits);
+                }
+                $len = strlen($block['Data']);
+                if ($len > 65535) {
+                    throw new Exception("build: stored block Data length($len) > 65535");
+                }
+                $writer->putUI16LE($len);
+                if (isset($block['LEN']) && isset($block['NLEN']) && ($block['LEN'] === $len)) {
+                    $writer->putUI16LE($block['NLEN']);
+                } else {
+                    $writer->putUI16LE(0xffff & ~$len);
+                }
+                $writer->putData($block['Data']);
+                break;
+            case 1: // fixed Huffman codes
+                $lit_codes = array();
+                for ($i = 0 ; $i < 288 ; $i++) {
+                    if ($i < 144) {
+                        $lit_codes[$i] = array(0x30 + $i, 8);
+                    } else if ($i < 256) {
+                        $lit_codes[$i] = array(0x190 + $i - 144, 9);
+                    } else if ($i < 280) {
+                        $lit_codes[$i] = array($i - 256, 7);
+                    } else {
+                        $lit_codes[$i] = array(0xC0 + $i - 280, 8);
+                    }
+                }
+                $dist_codes = array();
+                for ($i = 0 ; $i < 30 ; $i++) {
+                    $dist_codes[$i] = array($i, 5);
+                }
+                $this->_buildCodes($writer, $block['Data'], $lit_codes, $dist_codes);
+                break;
+            case 2: // dynamic Huffman codes
+                if (! isset($info['_hclen_list']) || ! isset($info['_code_lengths'])) {
+                    throw new Exception("build: no parsed code lengths for dynamic block($block_idx)");
+                }
+                $hclen_list = $info['_hclen_list'];
+                if (count($hclen_list) !== $block['HCLEN']) {
+                    throw new Exception("build: HCLEN({$block['HCLEN']}) != code length code count(".count($hclen_list).")");
+                }
+                $writer->putUIBitsLSB($block['HLIT'] - 257, 5);
+                $writer->putUIBitsLSB($block['HDIST'] - 1, 5);
+                $writer->putUIBitsLSB($block['HCLEN'] - 4, 4);
+                $hclen_order = array(16, 17, 18,
+                                     0,  8, 7,  9, 6, 10, 5, 11,
+                                     4, 12, 3, 13, 2, 14, 1, 15);
+                $cl_len_list = array_fill(0, 19, 0);
+                foreach ($hclen_list as $i => $len) {
+                    $writer->putUIBitsLSB($len, 3);
+                    $cl_len_list[$hclen_order[$i]] = $len;
+                }
+                $cl_codes = self::_huffmanCodes($cl_len_list);
+                // the run-length coded code lengths as parsed
+                $lit_and_dist_len_list = array();
+                $prev = null;
+                foreach ($info['_code_lengths'] as $sym_extra) {
+                    list ($sym, $extra) = $sym_extra;
+                    self::_putHuffmanCode($writer, $cl_codes, $sym, 'code length');
+                    switch ($sym) {
+                    default: // 0-15
+                        $lit_and_dist_len_list [] = $prev = $sym;
+                        break;
+                    case 16:
+                        if (is_null($prev)) {
+                            throw new Exception("build: code length 16 without a previous length");
+                        }
+                        $writer->putUIBitsLSB($extra, 2);
+                        $lit_and_dist_len_list = array_merge($lit_and_dist_len_list, array_fill(0, $extra + 3, $prev));
+                        break;
+                    case 17:
+                        $writer->putUIBitsLSB($extra, 3);
+                        $lit_and_dist_len_list = array_merge($lit_and_dist_len_list, array_fill(0, $extra + 3, 0));
+                        $prev = 0;
+                        break;
+                    case 18:
+                        $writer->putUIBitsLSB($extra, 7);
+                        $lit_and_dist_len_list = array_merge($lit_and_dist_len_list, array_fill(0, $extra + 11, 0));
+                        $prev = 0;
+                        break;
+                    }
+                }
+                $lit_codes = self::_huffmanCodes(array_slice($lit_and_dist_len_list, 0, $block['HLIT']));
+                $dist_codes = self::_huffmanCodes(array_slice($lit_and_dist_len_list, $block['HLIT']));
+                $this->_buildCodes($writer, $block['Data'], $lit_codes, $dist_codes);
+                break;
+            default:
+                throw new Exception("build: Error BTYPE($btype)");
+            }
+        }
+        list ($dummy, $bit_offset) = $writer->getOffset();
+        $padding_bits = ($bit_offset > 0) ? (8 - $bit_offset) : 0;
+        if ($this->_final_padding_bits === $padding_bits) {
+            $writer->putUIBitsLSB($this->_final_padding, $padding_bits);
+        } else {
+            $writer->putUIBitsLSB(0, $padding_bits);
+        }
+        return $writer->output();
+    }
+
+    // canonical Huffman codes (symbol => array(code, bit length)) from the
+    // code lengths, assigned like IO_Zlib_HuffmanReader_Custom
+    static function _huffmanCodes($len_list) {
+        $codes = array();
+        $nonzero = array_diff($len_list, array(0));
+        if (count($nonzero) === 0) {
+            return $codes;
+        }
+        $hcode = 0;
+        for ($len = min($nonzero) ; $len <= max($nonzero) ; $len++) {
+            foreach ($len_list as $sym => $l) {
+                if ($l == $len) {
+                    $codes[$sym] = array($hcode, $len);
+                    $hcode++;
+                }
+            }
+            $hcode *= 2;
+        }
+        return $codes;
+    }
+
+    // a Huffman code is written from its MSB
+    static function _putHuffmanCode($writer, $codes, $sym, $what) {
+        if (! isset($codes[$sym])) {
+            throw new Exception("build: no Huffman code for $what($sym)");
+        }
+        list ($code, $len) = $codes[$sym];
+        for ($i = $len - 1 ; $i >= 0 ; $i--) {
+            $writer->putUIBitLSB(($code >> $i) & 1);
+        }
+    }
+
+    function _buildCodes($writer, $data, $lit_codes, $dist_codes) {
+        foreach ($data as $value) {
+            if (isset($value['Value'])) {
+                self::_putHuffmanCode($writer, $lit_codes, $value['Value'], 'literal');
+            } else if (isset($value['Length'])) {
+                $len_idx = array_search($value['Length'], self::$lzss_length_table, true);
+                if ($len_idx === false) {
+                    throw new Exception("build: Length({$value['Length']}) is not a length code base");
+                }
+                $sym = 257 + $len_idx;
+                $bits = ((264 < $sym) && ($sym < 285)) ? (int) floor(($sym - 261) / 4) : 0;
+                if (($value['LengthExtend'] < 0) || ($value['LengthExtend'] >= (1 << $bits))) {
+                    throw new Exception("build: LengthExtend({$value['LengthExtend']}) out of range for Length({$value['Length']})");
+                }
+                self::_putHuffmanCode($writer, $lit_codes, $sym, 'length');
+                $writer->putUIBitsLSB($value['LengthExtend'], $bits);
+                $dist_sym = array_search($value['Distance'], self::$lzss_distance_table, true);
+                if ($dist_sym === false) {
+                    throw new Exception("build: Distance({$value['Distance']}) is not a distance code base");
+                }
+                $bits = ($dist_sym < 4) ? 0 : (int) floor(($dist_sym - 2) / 2);
+                if (($value['DistanceExtend'] < 0) || ($value['DistanceExtend'] >= (1 << $bits))) {
+                    throw new Exception("build: DistanceExtend({$value['DistanceExtend']}) out of range for Distance({$value['Distance']})");
+                }
+                self::_putHuffmanCode($writer, $dist_codes, $dist_sym, 'distance');
+                $writer->putUIBitsLSB($value['DistanceExtend'], $bits);
+            } else { // End of Block
+                self::_putHuffmanCode($writer, $lit_codes, 256, 'end of block');
+                return;
+            }
+        }
+        throw new Exception("build: no end of block code");
     }
 
     /*

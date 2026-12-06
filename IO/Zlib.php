@@ -87,6 +87,31 @@ class IO_Zlib {
     }
 
     /*
+     * build method: the zlib header, the deflate blocks re-encoded by
+     * IO_Zlib_Deflate::build() (not compressed again) and ADLER32, as parsed.
+     * ADLER32 is not recomputed (set adler32 after editing the data).
+     */
+    function build($opts = array()) {
+        if (is_null($this->deflate)) {
+            throw new Exception("build: not parsed");
+        }
+        $writer = new IO_Bit();
+        $writer->putUI8($this->cmf);
+        $writer->putUI8($this->flg);
+        if ($this->flg & 0x20) {
+            if (is_null($this->dictid)) {
+                throw new Exception("build: FDICT is set but no DICTID");
+            }
+            $writer->putUI32BE($this->dictid);
+        }
+        $writer->putData($this->deflate->build($opts));
+        if (! is_null($this->adler32)) {
+            $writer->putUI32BE($this->adler32);
+        }
+        return $writer->output();
+    }
+
+    /*
      * uncompress method
      */
     function inflate($zipdata) {
