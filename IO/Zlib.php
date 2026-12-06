@@ -15,11 +15,18 @@ class IO_Zlib {
     var $dictid = null;
     var $deflate = null;
     var $adler32 = null;
+    // kept by parse() for dump -h
+    var $_zlibdata = null;
+    var $_header_offset = null;
+    var $_adler32_offset = null;
     // fixed huffman table (length, distance)
     function parse($zipdata, $offset = 0) {
         $reader = new IO_Bit();
         $reader->input($zipdata);
         $reader->setOffset($offset, 0);
+        $this->_zlibdata = $zipdata;
+        $this->_header_offset = $offset;
+        $this->_adler32_offset = null;
         /*
          * zlib header info
          */
@@ -41,13 +48,19 @@ class IO_Zlib {
         $this->deflate = $deflate;
         $reader->setOffset($deflate_offset + $deflate_length, 0);
         if ($reader->hasNextData(4)) { // XXX
+            $this->_adler32_offset = $deflate_offset + $deflate_length;
             $this->adler32 = $reader->getUI32BE();
         } else {
             $this->adler32 = null;
         }
     }
 
-    function dump() {
+    function dump($opts = array()) {
+        $hexdump = (empty($opts['hexdump']) === false);
+        if ($hexdump) {
+            $bitio = new IO_Bit();
+            $bitio->input($this->_zlibdata);
+        }
         /*
          * zlib header info
          */
@@ -60,11 +73,17 @@ class IO_Zlib {
         if (! is_null($this->dictid)) {
             printf("DICTID=0x%08X\n", $this->dictid);
         }
+        if ($hexdump) {
+            $bitio->hexdump($this->_header_offset, is_null($this->dictid) ? 2 : 6);
+        }
         /*
          *  compression data block
          */
-        $this->deflate->dump();
+        $this->deflate->dump($opts);
         echo "ADLER32:{$this->adler32}\n";
+        if ($hexdump && (! is_null($this->_adler32_offset))) {
+            $bitio->hexdump($this->_adler32_offset, 4);
+        }
     }
 
     /*

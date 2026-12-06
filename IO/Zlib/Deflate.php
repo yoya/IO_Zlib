@@ -73,6 +73,9 @@ class IO_Zlib_HuffmanReader_Custom {
 
 class IO_Zlib_Deflate {
     var $compressed_data = null;
+    // kept by parse() for dump -h, indexed like compressed_data: the block's bit range
+    var $_blocks = null;
+    var $_deflatedata = null;
     // fixed huffman table (length, distance)
     static $lzss_length_table = array(
         3, 4, 5, 6, 7, 8, 9, 10, 11, 13,
@@ -89,12 +92,16 @@ class IO_Zlib_Deflate {
         $reader = new IO_Bit();
         $reader->input($deflatedata);
         $reader->setOffset($offset, 0);
+        $this->_deflatedata = $deflatedata;
+        $this->_blocks = array();
         /*
          * compression data block
          */
         $compressd_data = array();
         while (true) {
             $block = array();
+            list ($block_start_byte, $block_start_bit) = $reader->getOffset();
+            $block_info = array();
             $bfinal = $reader->getUIBitLSB();
             $btype = $reader->getUIBitsLSB(2);
             $block['(BFINAL)'] = $bfinal;
@@ -315,6 +322,11 @@ class IO_Zlib_Deflate {
             }
             $compressed_data [] = $block;
             $this->compressed_data = $compressed_data;
+            list ($next_byte, $next_bit) = $reader->getOffset();
+            $block_info['_byte_offset'] = $block_start_byte;
+            $block_info['_bit_offset'] = $block_start_bit;
+            $block_info['_bit_length'] = 8 * ($next_byte - $block_start_byte) + $next_bit - $block_start_bit;
+            $this->_blocks [] = $block_info;
             if ($bfinal == 1) { // BFINAL
                 break;
             }
@@ -324,12 +336,17 @@ class IO_Zlib_Deflate {
         return $last_offset - $offset; // deflate length
     }
 
-    function dump() {
+    function dump($opts = array()) {
+        $hexdump = (empty($opts['hexdump']) === false);
+        if ($hexdump) {
+            $bitio = new IO_Bit();
+            $bitio->input($this->_deflatedata);
+        }
         /*
          *  compression data block
          */
         $orig_offset = 0;
-        foreach ($this->compressed_data as $block) {
+        foreach ($this->compressed_data as $block_idx => $block) {
             $btype = $block['BTYPE'];
             echo "(BFINAL)={$block['(BFINAL)']} BTYPE:$btype\n";
             switch ($btype)  {
@@ -367,6 +384,11 @@ class IO_Zlib_Deflate {
                     }
                 }
                 break;
+            }
+            if ($hexdump) { // the bytes the block's bits are in
+                $info = $this->_blocks[$block_idx];
+                $end_bit = 8 * $info['_byte_offset'] + $info['_bit_offset'] + $info['_bit_length'];
+                $bitio->hexdump($info['_byte_offset'], (int) ceil($end_bit / 8) - $info['_byte_offset']);
             }
         }
     }

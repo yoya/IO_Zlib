@@ -582,5 +582,63 @@ foreach (array('truncated.zlib' => 'getUIBitLSB: 8 <= 8', 'btype3.zlib' => 'Erro
     }
 }
 
+/*
+ * dump -h (hexdump of the header, each block's bytes and ADLER32)
+ */
+function dumpHexOf($name) {
+    $z = parsed($name);
+    ob_start();
+    $z->dump(array('hexdump' => true));
+    return ob_get_clean();
+}
+// hexdump lines: the column header and the address lines
+function stripHexdump($out) {
+    return preg_replace('/^(             0  1  2 .*|0x[0-9a-f]{8} .*)\n/m', '', $out);
+}
+$hexhead = "             0  1  2  3  4  5  6  7   8  9  a  b  c  d  e  f  0123456789abcdef\n";
+foreach (array_keys($expect) as $file) {
+    check("dump $file: no hexdump without -h", false, strpos(dumpOf($file), $hexhead));
+    check("dump $file: dump(array()) == dump()", dumpOf($file), call_user_func(function() use ($file) {
+        $z = parsed($file); ob_start(); $z->dump(array()); return ob_get_clean(); }));
+    check("dump -h $file: same lines plus hexdump", dumpOf($file), stripHexdump(dumpHexOf($file)));
+}
+$out = dumpHexOf('multi.zlib');
+check('dump -h multi: header', true, strpos($out, "FCHECK=1)\n".$hexhead."0x00000000  78 01 ") !== false);
+check('dump -h multi: stored block bytes', true,
+      strpos($out, "Data:AB\n".$hexhead."0x00000000        00 02 00 fd ff 41  42 ") !== false);
+check('dump -h multi: fixed block bytes', true,
+      strpos($out, "(Terminate) (offset:0x0a.03 bitlen:7)\n".$hexhead."0x00000000                              72 06 34 ") !== false);
+check('dump -h multi: dynamic block bytes', true,
+      strpos($out, "(offset:0x19.02 bitlen:2)\n".$hexhead."0x00000000                                    34 00 07 02 00 ") !== false);
+check('dump -h multi: dynamic block ends at 0x19', true,
+      strpos($out, "\n0x00000010  00 00 00 82 58 df 1f e2  c3 05  ") !== false);
+check('dump -h multi: adler32', true,
+      (bool) preg_match('/ADLER32:\d+\n'.preg_quote($hexhead, '/').'0x00000010 {33}0b 29 02 b0 +\)  \n$/', $out));
+$out = dumpHexOf('fdict.zlib');
+check('dump -h fdict: header with DICTID', true,
+      strpos($out, "DICTID=0x12345678\n".$hexhead."0x00000000  78 20 12 34 56 78 ") !== false);
+check('dump -h no_adler: ends with ADLER32 line', true, substr(dumpHexOf('no_adler.zlib'), -9) === "ADLER32:\n");
+$d = new IO_Zlib_Deflate();
+$d->parse(data('fixed.deflate'), 0);
+ob_start();
+$d->dump(array('hexdump' => true));
+$out = ob_get_clean();
+check('Deflate dump -h: block bytes', true, strpos($out, "0x00000000  cb 48 cd c9 c9 d7 51 40  a6 14 27 fc 07 00 ") !== false);
+foreach (array(array('-h', 'tests/data/multi.zlib'), array('-f', 'tests/data/multi.zlib', '-h'),
+               array('-h', '-f', 'tests/data/multi.zlib')) as $args) {
+    list($status, $stdout, $stderr) = runPHP(array_merge(array('sample/zlibdump.php'), $args), '');
+    $a = implode(' ', $args);
+    check("zlibdump $a: exit status", 0, $status);
+    check("zlibdump $a: no warnings", '', $stderr);
+    check("zlibdump $a: output", dumpHexOf('multi.zlib'), $stdout);
+}
+list($status, $stdout, $stderr) = runPHP(array('sample/zlibdump.php', '-h', '-'), data('multi.zlib'));
+check('zlibdump -h - (stdin): output', dumpHexOf('multi.zlib'), $stdout);
+list($status, $stdout, $stderr) = runPHP(array('sample/zlibdump.php', '-f', 'tests/data/multi.zlib'), '');
+check('zlibdump -f without -h: output', dumpOf('multi.zlib'), $stdout);
+list($status, $stdout, $stderr) = runPHP(array('sample/zlibdump.php', '-h'), '');
+check('zlibdump -h without file: exit status', 1, $status);
+check('zlibdump -h without file: usage', 0, strpos($stderr, 'Usage: php zlibdump.php <'));
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
