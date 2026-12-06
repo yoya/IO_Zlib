@@ -22,7 +22,7 @@ MIT License
 
 # Usage
 
-- zlibdump.php (構造のダンプ。ファイル名に `-` を渡すと標準入力から読みます)
+- zlibdump.php (構造のダンプ。ファイル名に `-` を渡すと標準入力から読みます。`-f <file>` でも指定でき、`-h` を付けると zlib ヘッダ、各ブロック、ADLER32 のバイト列を 16 進ダンプします)
 
 ```
 % php vendor/yoya/io_zlib/sample/zlibdump.php test.zlib
@@ -53,6 +53,12 @@ hello, hello, hello!
 % php vendor/yoya/io_zlib/sample/zlibdeflate.php test.txt > test.zlib
 ```
 
+- zlibrebuild.php (parse した構造から build し直して標準出力へ。編集しなければ入力と同じバイト列になります)
+
+```
+% php vendor/yoya/io_zlib/sample/zlibrebuild.php -f test.zlib > test2.zlib
+```
+
 - PHP から使う
 
 ```php
@@ -63,6 +69,9 @@ $zlib = new IO_Zlib();
 $data = $zlib->inflate(gzcompress('hello, hello, hello!')); // "hello, hello, hello!"
 $zdata = $zlib->deflate($data); // gzuncompress() で戻せる zlib データ (無圧縮)
 
+$zlib->parse(gzcompress('hello'));
+$zdata = $zlib->build(); // parse した構造を書き直す (編集しなければ元と同じ)
+
 $deflate = new IO_Zlib_Deflate(); // zlib ヘッダの無い deflate データ (gzdeflate() の形)
 $data = $deflate->inflate(gzdeflate('hello')); // "hello"
 ```
@@ -71,8 +80,8 @@ $data = $deflate->inflate(gzdeflate('hello')); // "hello"
 
 | クラス | 役割 |
 |---|---|
-| `IO_Zlib` | zlib データ全体 (RFC 1950)。`parse()`, `dump()`, `inflate()`, `deflate()`, `adler32()` |
-| `IO_Zlib_Deflate` | deflate データ (RFC 1951)。`parse()`, `dump()`, `inflate()`, `deflate()` |
+| `IO_Zlib` | zlib データ全体 (RFC 1950)。`parse()`, `dump()`, `build()`, `inflate()`, `deflate()`, `adler32()` |
+| `IO_Zlib_Deflate` | deflate データ (RFC 1951)。`parse()`, `dump()`, `build()`, `inflate()`, `deflate()` |
 | `IO_Zlib_HuffmanReader_Custom` | 符号長の列からハフマン表を作り、符号を読む (BTYPE:2 用) |
 | `IO_Bit` (別パッケージ) | バイト・ビット単位の読み込み |
 
@@ -82,6 +91,8 @@ $data = $deflate->inflate(gzdeflate('hello')); // "hello"
   - BTYPE:1 (固定ハフマン)、BTYPE:2 (動的ハフマン) は `Data` (符号の配列)。BTYPE:2 は `HLIT`, `HDIST`, `HCLEN` も持ちます
   - 符号は、リテラルなら `Value`、長さと距離なら `Length`, `LengthExtend`, `Distance`, `DistanceExtend` (実際の長さと距離はそれぞれの和)、ブロックの終わりはどちらも持ちません。すべて `_byte_offset`, `_bit_offset`, `_bit_length` を持ちます。
 - `inflate()` は `compressed_data` から元のデータを組み立てます。`IO_Zlib_Deflate::inflate()` は、まだ parse していなければ渡されたデータを先頭から parse します。
+- `dump($opts)` は `$opts['hexdump']` が真のとき、zlib ヘッダ (CMF, FLG, DICTID)、各ブロック (ビット単位で始まり終わるので、ブロックのビットがかかるバイトすべて)、ADLER32 の後に、そのバイト列の 16 進ダンプを出します。
+- `build()` は parse した構造をビット単位でそのまま書き直したバイト列を返します。データを圧縮し直すのではなく、`compressed_data` の符号を parse したハフマン表 (固定、または parse した符号長から作り直した表) で符号化し直します。ヘッダ、各ブロックの BFINAL/BTYPE、無圧縮ブロックの前の詰め物ビット、BTYPE:2 の HLIT/HDIST/HCLEN・符号長の符号長・ランレングス符号化された符号長の列、最後の詰め物ビット、ADLER32 は parse した値のままです。無圧縮ブロックの LEN は `Data` の長さにし、NLEN は LEN が変わったときだけ計算し直します。編集しなければ入力 (`$offset` 以降、ADLER32 まで) と同じバイト列になります。そのため parse は `IO_Zlib_Deflate` の `_blocks` (`compressed_data` と同じ添字) などに必要な情報を残します。
 - `deflate()` は、データを 65535 バイトずつの無圧縮ブロック (BTYPE:0) にします。`IO_Zlib::deflate()` は zlib ヘッダ (`78 01`) と ADLER32 を付けます。
 - CM が 8 (deflate) でない、BTYPE が 3、ハフマン符号が表に無い、長さや距離の符号が範囲外、距離がそれまでのデータより長いとき、Exception を投げます。データが途中で切れているときは IO_Bit_Exception です。サンプルはメッセージを STDERR に出し、終了コード 1 で終わります。
 
@@ -89,6 +100,7 @@ $data = $deflate->inflate(gzdeflate('hello')); // "hello"
 
 - deflate (圧縮) は無圧縮ブロックしか作りません。出力は入力より大きくなります。
 - ADLER32、FCHECK、NLEN は読むだけで検査しません。
+- build は圧縮し直しません。parse した表に無い符号 (BTYPE:2 で符号長が 0 のリテラルなど) や範囲外の値、65535 バイトを超える無圧縮ブロックは Exception になります。ADLER32 は計算し直さないので、データを変えたら `adler32` も設定して下さい。編集でビット位置がずれたときの詰め物ビットは 0 で書きます。ADLER32 の後のバイト (ADLER32 が無いときは残りの 1〜3 バイト) は parse で読まないので、build でも書きません。
 - プリセット辞書 (FDICT) は DICTID を読むだけです。辞書を参照するデータの inflate は Exception になります。
 - gzip 形式 (RFC 1952) のヘッダは読めません。ヘッダの無い deflate データは `IO_Zlib_Deflate` で扱えます。
 - 符号を 1 つずつ配列に持つので、メモリを多く使います (元のデータ 1 バイトにつき数百バイト程度)。

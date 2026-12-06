@@ -22,7 +22,7 @@ Run the samples at the top of the project where you installed it with Composer (
 
 # Usage
 
-- zlibdump.php (dumps the structure; give `-` as the file name to read STDIN)
+- zlibdump.php (dumps the structure; give `-` as the file name to read STDIN. The file can also be given with `-f <file>`, and `-h` adds a hexdump of the bytes of the zlib header, each block and ADLER32)
 
 ```
 % php vendor/yoya/io_zlib/sample/zlibdump.php test.zlib
@@ -53,6 +53,12 @@ hello, hello, hello!
 % php vendor/yoya/io_zlib/sample/zlibdeflate.php test.txt > test.zlib
 ```
 
+- zlibrebuild.php (parses, builds again from the parsed structure and writes it to STDOUT; without edits the output equals the input)
+
+```
+% php vendor/yoya/io_zlib/sample/zlibrebuild.php -f test.zlib > test2.zlib
+```
+
 - Using it from PHP
 
 ```php
@@ -63,6 +69,9 @@ $zlib = new IO_Zlib();
 $data = $zlib->inflate(gzcompress('hello, hello, hello!')); // "hello, hello, hello!"
 $zdata = $zlib->deflate($data); // zlib data (uncompressed) that gzuncompress() can read
 
+$zlib->parse(gzcompress('hello'));
+$zdata = $zlib->build(); // writes the parsed structure again (the same bytes without edits)
+
 $deflate = new IO_Zlib_Deflate(); // deflate data without a zlib header (as gzdeflate() makes)
 $data = $deflate->inflate(gzdeflate('hello')); // "hello"
 ```
@@ -71,8 +80,8 @@ $data = $deflate->inflate(gzdeflate('hello')); // "hello"
 
 | Class | Role |
 |---|---|
-| `IO_Zlib` | The whole zlib data (RFC 1950). `parse()`, `dump()`, `inflate()`, `deflate()`, `adler32()` |
-| `IO_Zlib_Deflate` | Deflate data (RFC 1951). `parse()`, `dump()`, `inflate()`, `deflate()` |
+| `IO_Zlib` | The whole zlib data (RFC 1950). `parse()`, `dump()`, `build()`, `inflate()`, `deflate()`, `adler32()` |
+| `IO_Zlib_Deflate` | Deflate data (RFC 1951). `parse()`, `dump()`, `build()`, `inflate()`, `deflate()` |
 | `IO_Zlib_HuffmanReader_Custom` | Builds a Huffman table from code lengths and reads codes (for BTYPE:2) |
 | `IO_Bit` (separate package) | Byte and bit level reading |
 
@@ -82,6 +91,8 @@ $data = $deflate->inflate(gzdeflate('hello')); // "hello"
   - BTYPE:1 (fixed Huffman) and BTYPE:2 (dynamic Huffman) have `Data` (an array of codes). BTYPE:2 also has `HLIT`, `HDIST` and `HCLEN`
   - A literal code has `Value`, a length/distance pair has `Length`, `LengthExtend`, `Distance` and `DistanceExtend` (the actual length and distance are the sums), and the end of block has neither. All of them have `_byte_offset`, `_bit_offset` and `_bit_length`.
 - `inflate()` builds the original data from `compressed_data`. `IO_Zlib_Deflate::inflate()` parses the given data from the start if nothing has been parsed yet.
+- `dump($opts)` with `$opts['hexdump']` true prints a hexdump after the zlib header (CMF, FLG, DICTID), each block (all the bytes its bits are in, as blocks start and end at bit positions) and ADLER32.
+- `build()` returns the parsed structure written again bit for bit. It does not compress the data again: the codes in `compressed_data` are re-encoded with the parsed Huffman tables (fixed, or rebuilt from the parsed code lengths). The header, BFINAL/BTYPE of each block, the padding bits before a stored block, HLIT/HDIST/HCLEN, the code length code lengths and the run-length coded code lengths of BTYPE:2, the final padding bits and ADLER32 are written as parsed. LEN of a stored block is the length of `Data`, and NLEN is recomputed only when LEN changed. Without edits the output equals the input (from `$offset` up to ADLER32). For this, parse keeps what it needs in `_blocks` of `IO_Zlib_Deflate` (indexed like `compressed_data`) and a few more properties.
 - `deflate()` splits the data into uncompressed blocks (BTYPE:0) of up to 65535 bytes. `IO_Zlib::deflate()` adds the zlib header (`78 01`) and ADLER32.
 - An Exception is thrown when CM is not 8 (deflate), BTYPE is 3, a Huffman code is not in the table, a length or distance code is out of range, or a distance goes back beyond the data so far. Truncated data gives an IO_Bit_Exception. The samples print the message to STDERR and exit with status 1.
 
@@ -89,6 +100,7 @@ $data = $deflate->inflate(gzdeflate('hello')); // "hello"
 
 - deflate (compression) writes uncompressed blocks only. The output is larger than the input.
 - ADLER32, FCHECK and NLEN are read but not checked.
+- build does not compress again. A code the parsed tables do not have (such as a literal with code length 0 in BTYPE:2), an out of range value or a stored block over 65535 bytes throws an Exception. ADLER32 is not recomputed: set `adler32` after changing the data. Padding bits are written as 0 when an edit moved their bit position. Bytes after ADLER32 (or the 1 to 3 remaining bytes when ADLER32 is missing) are not read by parse, so build does not write them.
 - For a preset dictionary (FDICT), only DICTID is read. Inflating data that refers to the dictionary throws an Exception.
 - The gzip format (RFC 1952) header cannot be read. Deflate data without a header can be handled with `IO_Zlib_Deflate`.
 - Every code is kept as an array entry, so it uses a lot of memory (a few hundred bytes per byte of original data).
