@@ -749,5 +749,26 @@ check('build: stored block too long', 'build: stored block Data length(65536) > 
 $z = new IO_Zlib();
 check('build: not parsed', 'build: not parsed', buildError($z));
 
+/*
+ * sample/zlibrebuild.php
+ */
+foreach ($valid as $file) {
+    list($status, $stdout, $stderr) = runPHP(array('sample/zlibrebuild.php', '-f', "tests/data/$file"), '');
+    check("zlibrebuild $file: exit status", 0, $status);
+    check("zlibrebuild $file: no warnings", '', $stderr);
+    check("zlibrebuild $file: output", true, $stdout === data($file));
+}
+list($status, $stdout, $stderr) = runPHP(array('sample/zlibrebuild.php', '-f', '-'), data('multi.zlib'));
+check('zlibrebuild -f - (stdin): output', true, $stdout === data('multi.zlib'));
+list($status, $stdout, $stderr) = runPHP(array('sample/zlibrebuild.php'), '');
+check('zlibrebuild no -f: exit status', 1, $status);
+check('zlibrebuild no -f: usage', 0, strpos($stderr, 'Usage: php zlibrebuild.php -f <'));
+list($status, $stdout, $stderr) = runPHP(array('sample/zlibrebuild.php', '-f', $root.'/no/such/file'), '');
+check('zlibrebuild no file: exit status', 1, $status);
+list($status, $stdout, $stderr) = runPHP(array('sample/zlibrebuild.php', '-f', 'tests/data/btype3.zlib'), '');
+check('zlibrebuild btype3: exit status', 1, $status);
+check('zlibrebuild btype3: message', "Error BTYPE(3)\n", $stderr);
+check('zlibrebuild btype3: no output', '', $stdout);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
