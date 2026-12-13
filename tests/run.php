@@ -770,5 +770,16 @@ check('zlibrebuild btype3: exit status', 1, $status);
 check('zlibrebuild btype3: message', "Error BTYPE(3)\n", $stderr);
 check('zlibrebuild btype3: no output', '', $stdout);
 
+$raw = new IO_Zlib_Deflate();
+$raw->inflate(gzdeflate('one'));
+check('inflate another stream', 'two', $raw->inflate(gzdeflate('two')));
+$embedded = 'prefix'.gzdeflate('three');
+$raw->parse($embedded, 6);
+check('inflate parsed offset', 'three', $raw->inflate($embedded));
+$z = new IO_Zlib();
+$z->parse(data('fdict.zlib'));
+$z->parse(data('stored.zlib'));
+check('parse clears DICTID', null, $z->dictid);
+
 echo "passed: $passed, failed: $failed".PHP_EOL;
 exit($failed ? 1 : 0);
