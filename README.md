@@ -90,7 +90,7 @@ $data = $deflate->inflate(gzdeflate('hello')); // "hello"
   - BTYPE:0 (無圧縮) は `LEN`, `NLEN`, `Data` (文字列)
   - BTYPE:1 (固定ハフマン)、BTYPE:2 (動的ハフマン) は `Data` (符号の配列)。BTYPE:2 は `HLIT`, `HDIST`, `HCLEN` も持ちます
   - 符号は、リテラルなら `Value`、長さと距離なら `Length`, `LengthExtend`, `Distance`, `DistanceExtend` (実際の長さと距離はそれぞれの和)、ブロックの終わりはどちらも持ちません。すべて `_byte_offset`, `_bit_offset`, `_bit_length` を持ちます。
-- `inflate()` は `compressed_data` から元のデータを組み立てます。`IO_Zlib_Deflate::inflate()` は、まだ parse していなければ渡されたデータを先頭から parse します。
+- `IO_Zlib_Deflate::inflate()` は直前に parse した入力と同じバイト列なら、指定済みのオフセットと `compressed_data` の編集を引き継ぎます。異なる入力は先頭から読み直します。
 - `dump($opts)` は `$opts['hexdump']` が真のとき、zlib ヘッダ (CMF, FLG, DICTID)、各ブロック (ビット単位で始まり終わるので、ブロックのビットがかかるバイトすべて)、ADLER32 の後に、そのバイト列の 16 進ダンプを出します。
 - `build()` は parse した構造をビット単位でそのまま書き直したバイト列を返します。データを圧縮し直すのではなく、`compressed_data` の符号を parse したハフマン表 (固定、または parse した符号長から作り直した表) で符号化し直します。ヘッダ、各ブロックの BFINAL/BTYPE、無圧縮ブロックの前の詰め物ビット、BTYPE:2 の HLIT/HDIST/HCLEN・符号長の符号長・ランレングス符号化された符号長の列、最後の詰め物ビット、ADLER32 は parse した値のままです。無圧縮ブロックの LEN は `Data` の長さにし、NLEN は LEN が変わったときだけ計算し直します。編集しなければ入力 (`$offset` 以降、ADLER32 まで) と同じバイト列になります。そのため parse は `IO_Zlib_Deflate` の `_blocks` (`compressed_data` と同じ添字) などに必要な情報を残します。
 - `deflate()` は、データを 65535 バイトずつの無圧縮ブロック (BTYPE:0) にします。`IO_Zlib::deflate()` は zlib ヘッダ (`78 01`) と ADLER32 を付けます。
@@ -104,7 +104,6 @@ $data = $deflate->inflate(gzdeflate('hello')); // "hello"
 - プリセット辞書 (FDICT) は DICTID を読むだけです。辞書を参照するデータの inflate は Exception になります。
 - gzip 形式 (RFC 1952) のヘッダは読めません。ヘッダの無い deflate データは `IO_Zlib_Deflate` で扱えます。
 - 符号を 1 つずつ配列に持つので、メモリを多く使います (元のデータ 1 バイトにつき数百バイト程度)。
-- `IO_Zlib_Deflate` は一度 parse すると、`inflate()` に別のデータを渡しても最初に parse したデータを返します。データごとに new して下さい。
 - dump は、リテラルの文字を制御文字も含めてそのまま表示します。
 
 # Test

@@ -97,11 +97,12 @@ class IO_Zlib_Deflate {
         $reader->input($deflatedata);
         $reader->setOffset($offset, 0);
         $this->_deflatedata = $deflatedata;
+        $this->compressed_data = null;
         $this->_blocks = array();
         /*
          * compression data block
          */
-        $compressd_data = array();
+        $compressed_data = array();
         while (true) {
             $block = array();
             list ($block_start_byte, $block_start_bit) = $reader->getOffset();
@@ -337,7 +338,6 @@ class IO_Zlib_Deflate {
                 break;
             }
             $compressed_data [] = $block;
-            $this->compressed_data = $compressed_data;
             list ($next_byte, $next_bit) = $reader->getOffset();
             $block_info['_byte_offset'] = $block_start_byte;
             $block_info['_bit_offset'] = $block_start_bit;
@@ -347,6 +347,7 @@ class IO_Zlib_Deflate {
                 break;
             }
         }
+        $this->compressed_data = $compressed_data;
         list ($dummy, $bit_offset) = $reader->getOffset();
         $this->_final_padding_bits = ($bit_offset > 0) ? (8 - $bit_offset) : 0;
         $this->_final_padding = $reader->getUIBitsLSB($this->_final_padding_bits);
@@ -605,7 +606,7 @@ class IO_Zlib_Deflate {
      * uncompress method
      */
     function inflate($zipdata) {
-        if (is_null($this->compressed_data)) {
+        if (is_null($this->compressed_data) || ($zipdata !== $this->_deflatedata)) {
             $this->parse($zipdata, 0);
         }
         $data = '';

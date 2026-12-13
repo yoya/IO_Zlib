@@ -27,6 +27,8 @@ class IO_Zlib {
         $this->_zlibdata = $zipdata;
         $this->_header_offset = $offset;
         $this->_adler32_offset = null;
+        $this->dictid = null;
+        $this->deflate = null;
         /*
          * zlib header info
          */
